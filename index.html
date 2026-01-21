@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Document Page Counter</title>
+    
+    <!-- Libraries for reading PDF and ZIP (Office files) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+    <style>
+        :root {
+            --primary: #4F46E5;
+            --bg: #F3F4F6;
+            --card-bg: #FFFFFF;
+            --text-main: #1F2937;
+            --text-sec: #6B7280;
+            --danger: #EF4444;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text-main);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 900px;
+            width: 100%;
+        }
+
+        /* Header Section */
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+            animation: fadeInDown 0.8s ease;
+        }
+
+        .header h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            color: var(--text-main);
+        }
+
+        .header p {
+            color: var(--text-sec);
+        }
+
+        /* Upload Area */
+        .upload-area {
+            background: var(--card-bg);
+            border: 2px dashed #E5E7EB;
+            border-radius: 16px;
+            padding: 40px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+        }
+
+        .upload-area:hover {
+            border-color: var(--primary);
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        }
+
+        .upload-icon {
+            font-size: 48px;
+            color: var(--primary);
+            margin-bottom: 15px;
+        }
+
+        input[type="file"] {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            top: 0;
+            left: 0;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        /* Stats Section */
+        .stats-container {
+            display: flex;
+            gap: 20px;
+            margin-top: 30px;
+            justify-content: center;
+        }
+
+        .stat-card {
+            background: var(--card-bg);
+            padding: 20px 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+            text-align: center;
+            min-width: 150px;
+            transition: transform 0.3s ease;
+        }
+
+        .stat-card:hover {
+            transform: scale(1.05);
+        }
+
+        .stat-value {
+            font-size: 2rem;
+            font-weight: bold;
+            color: var(--primary);
+        }
+
+        .stat-label {
+            color: var(--text-sec);
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        /* File List */
+        .file-list {
+            margin-top: 40px;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 20px;
+        }
+
+        .file-card {
+            background: var(--card-bg);
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            border-left: 5px solid transparent;
+            position: relative; /* Needed for delete button positioning */
+        }
+
+        .file-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 12px 20px -8px rgba(0, 0, 0, 0.15);
+        }
+
+        /* Delete Button Styles - UPDATED: Always Visible */
+        .delete-btn {
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: #FEE2E2;
+            color: var(--danger);
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-weight: bold;
+            opacity: 1; /* Always visible now */
+            transition: all 0.2s ease;
+            font-size: 16px;
+            line-height: 1;
+        }
+
+        .delete-btn:hover {
+            background: var(--danger);
+            color: white;
+            transform: scale(1.1);
+        }
+
+        .file-card.pdf { border-left-color: #EF4444; }
+        .file-card.docx { border-left-color: #3B82F6; }
+        .file-card.xlsx { border-left-color: #10B981; }
+        .file-card.pptx { border-left-color: #F59E0B; }
+
+        .file-name {
+            font-weight: 600;
+            margin-bottom: 10px;
+            padding-right: 20px; /* Space for delete button */
+            word-break: break-all;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        .file-info {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 10px;
+        }
+
+        .page-badge {
+            background: #EEF2FF;
+            color: var(--primary);
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 0.9rem;
+        }
+
+        .loading-spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid var(--primary);
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        @keyframes fadeInDown { from { opacity: 0; transform: translateY(-20px); } to { opacity: 1; transform: translateY(0); } }
+
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h1>Document Page Counter</h1>
+        <p>Supports PDF, Word (DOCX), PowerPoint (PPTX), Excel (XLSX) (0300-568-2345)</p>
+    </div>
+
+    <div class="upload-area">
+        <div class="upload-icon">📂</div>
+        <h3>Click here to select files</h3>
+        <p style="color: #9CA3AF;">or drag and drop multiple files here</p>
+        <input type="file" id="fileInput" multiple accept=".pdf,.docx,.pptx,.xlsx">
+    </div>
+
+    <div class="stats-container">
+        <div class="stat-card">
+            <div class="stat-value" id="totalFiles">0</div>
+            <div class="stat-label">Total Files</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" id="totalPages">0</div>
+            <div class="stat-label">Total Pages/Slides</div>
+        </div>
+    </div>
+
+    <div class="file-list" id="fileList">
+        <!-- Result Cards will appear here -->
+    </div>
+</div>
+
+<script>
+    // Setup PDF.js worker
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+    const fileInput = document.getElementById('fileInput');
+    const fileList = document.getElementById('fileList');
+    const totalFilesEl = document.getElementById('totalFiles');
+    const totalPagesEl = document.getElementById('totalPages');
+
+    let globalPageCount = 0;
+    let globalFileCount = 0;
+
+    fileInput.addEventListener('change', handleFiles);
+
+    async function handleFiles(e) {
+        const files = Array.from(e.target.files);
+        if (files.length === 0) return;
+
+        for (const file of files) {
+            const cardId = createFileCard(file);
+            processFile(file, cardId);
+        }
+        fileInput.value = '';
+    }
+
+    function createFileCard(file) {
+        const div = document.createElement('div');
+        const ext = file.name.split('.').pop().toLowerCase();
+        const uniqueId = `card-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+        
+        div.className = `file-card ${ext}`;
+        div.id = uniqueId;
+        div.dataset.count = 0; 
+        
+        div.innerHTML = `
+            <button class="delete-btn" onclick="deleteCard('${uniqueId}')" title="Remove file">×</button>
+            <div class="file-name" title="${file.name}">${file.name}</div>
+            <div class="file-info">
+                <span style="text-transform: uppercase; font-size: 0.8rem; color: #aaa;">${ext}</span>
+                <div class="result-area">
+                    <div class="loading-spinner"></div>
+                </div>
+            </div>
+        `;
+        
+        fileList.appendChild(div);
+        globalFileCount++;
+        totalFilesEl.innerText = globalFileCount;
+        
+        return uniqueId;
+    }
+
+    function deleteCard(cardId) {
+        const card = document.getElementById(cardId);
+        if (card) {
+            const count = parseInt(card.dataset.count) || 0;
+            
+            globalPageCount = Math.max(0, globalPageCount - count);
+            globalFileCount = Math.max(0, globalFileCount - 1);
+
+            totalFilesEl.innerText = globalFileCount;
+            totalPagesEl.innerText = globalPageCount;
+
+            card.remove();
+        }
+    }
+
+    function updateCardResult(cardId, file, count, isError = false) {
+        const card = document.getElementById(cardId);
+        if (!card) return;
+
+        const resultArea = card.querySelector('.result-area');
+        card.dataset.count = isError ? 0 : count;
+
+        if (isError) {
+            resultArea.innerHTML = `<span style="color: red;">Error</span>`;
+        } else {
+            resultArea.innerHTML = `<span class="page-badge">${count} ${getUnitName(file.name)}</span>`;
+            
+            if (typeof count === 'number') {
+                globalPageCount += count;
+                animateValue(totalPagesEl, parseInt(totalPagesEl.innerText), globalPageCount, 500);
+            }
+        }
+    }
+
+    function getUnitName(filename) {
+        const ext = filename.split('.').pop().toLowerCase();
+        if (ext === 'pptx') return 'Slides';
+        if (ext === 'xlsx') return 'Sheets';
+        return 'Pages';
+    }
+
+    async function processFile(file, cardId) {
+        const ext = file.name.split('.').pop().toLowerCase();
+
+        try {
+            let count = 0;
+            if (ext === 'pdf') {
+                count = await countPdfPages(file);
+            } else if (['docx', 'pptx', 'xlsx'].includes(ext)) {
+                count = await countOfficePages(file, ext);
+            } else {
+                updateCardResult(cardId, file, 0, true);
+                return;
+            }
+            updateCardResult(cardId, file, count);
+        } catch (error) {
+            console.error(error);
+            updateCardResult(cardId, file, 0, true);
+        }
+    }
+
+    // --- PDF Handling ---
+    async function countPdfPages(file) {
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+        return pdf.numPages;
+    }
+
+    // --- Office Files Handling ---
+    async function countOfficePages(file, ext) {
+        const zip = await JSZip.loadAsync(file);
+        let count = 0;
+
+        if (ext === 'docx') {
+            const appXml = await zip.file("docProps/app.xml").async("text");
+            const parser = new DOMParser();
+            const xmlDoc = parser.parseFromString(appXml, "text/xml");
+            const pagesTag = xmlDoc.getElementsByTagName("Pages")[0];
+            count = pagesTag ? parseInt(pagesTag.textContent) : 0;
+        } 
+        else if (ext === 'pptx') {
+            const appXml = await zip.file("docProps/app.xml").async("text");
+            const parser = new DOMParser();
+            const xmlDoc = parser.parseFromString(appXml, "text/xml");
+            const slidesTag = xmlDoc.getElementsByTagName("Slides")[0];
+            if (slidesTag) {
+                count = parseInt(slidesTag.textContent);
+            } else {
+                const slideFiles = Object.keys(zip.files).filter(path => path.startsWith("ppt/slides/slide") && path.endsWith(".xml"));
+                count = slideFiles.length;
+            }
+        } 
+        else if (ext === 'xlsx') {
+            const workbookXml = await zip.file("xl/workbook.xml").async("text");
+            const parser = new DOMParser();
+            const xmlDoc = parser.parseFromString(workbookXml, "text/xml");
+            const sheets = xmlDoc.getElementsByTagName("sheet");
+            count = sheets.length;
+        }
+        return count || 0;
+    }
+
+    function animateValue(obj, start, end, duration) {
+        let startTimestamp = null;
+        const step = (timestamp) => {
+            if (!startTimestamp) startTimestamp = timestamp;
+            const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+            obj.innerHTML = Math.floor(progress * (end - start) + start);
+            if (progress < 1) {
+                window.requestAnimationFrame(step);
+            }
+        };
+        window.requestAnimationFrame(step);
+    }
+
+</script>
+
+</body>
+</html>
